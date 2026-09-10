@@ -199,14 +199,26 @@ void processOfflineQueue() {
 }
 
 // =========================================================================
+// FreeRTOS Web Server Task (Core 0)
+// Runs independently on Core 0 so web dashboard never lags or freezes
+// even if network checks on Core 1 are waiting on timeouts!
+// =========================================================================
+void webServerTask(void* pvParameters) {
+  for (;;) {
+    server.handleClient();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+
+// =========================================================================
 // Public IP Fetching
 // =========================================================================
 void fetchPublicIp() {
-  if (publicIp != "") return; // Only fetch once
+  if (publicIp != "" || !lastCheckSuccess) return; // Only fetch when WAN is verified healthy
   addLog("[NET] Fetching Public IP...");
   HTTPClient http;
   http.begin("http://ip-api.com/json/");
-  http.setTimeout(3000);
+  http.setTimeout(2000);
   int httpCode = http.GET();
   
   if (httpCode == 200) {
@@ -215,7 +227,7 @@ void fetchPublicIp() {
     publicIp = doc["query"].as<String>();
     addLog("[NET] Public IP updated: " + publicIp);
   } else {
-    addLog("[NET] Failed to fetch public IP");
+    addLog("[NET] Failed to fetch public IP (code: " + String(httpCode) + ")");
   }
   http.end();
 }
@@ -955,14 +967,24 @@ void setup() {
   server.begin();
   addLog("[HTTP] Dashboard started on port 80");
 
+  // Dedicated FreeRTOS task on Core 0: web dashboard NEVER freezes
+  xTaskCreatePinnedToCore(
+    webServerTask,
+    "WebServerTask",
+    8192,
+    NULL,
+    1,
+    NULL,
+    0
+  );
+
   transitionTo(STATE_CONNECTING_WIFI);
 }
 
 // =========================================================================
-// Main Loop
+// Main Loop (Core 1)
 // =========================================================================
 void loop() {
-  server.handleClient();
   updateStatusLED();
 
   unsigned long now = millis();
@@ -975,8 +997,7 @@ void loop() {
     case STATE_CONNECTING_WIFI: {
       if (WiFi.status() == WL_CONNECTED) {
         addLog("[WIFI] Connected! IP: " + WiFi.localIP().toString());
-        fetchPublicIp();
-        authenticatePocketBase();
+        // Do NOT run blocking DNS/cloud calls here. Transition straight to monitoring
         transitionTo(STATE_MONITORING);
       } else {
         if (now - stateEnteredMs >= WIFI_CONNECT_TIMEOUT_MS) {
@@ -996,15 +1017,17 @@ void loop() {
         break;
       }
 
-      // Periodic Remote Tasks (non-blocking)
-      if (now - lastCommandPollMs >= COMMAND_POLL_INTERVAL_MS) {
-        lastCommandPollMs = now;
-        pollRemoteCommands();
-      }
+      // Cloud Tasks - ONLY when internet is confirmed healthy!
+      if (lastCheckSuccess && consecutiveFails == 0) {
+        if (now - lastCommandPollMs >= COMMAND_POLL_INTERVAL_MS) {
+          lastCommandPollMs = now;
+          pollRemoteCommands();
+        }
 
-      if (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS) {
-        lastOtaCheckMs = now;
-        checkForOTAUpdate();
+        if (now - lastOtaCheckMs >= OTA_CHECK_INTERVAL_MS) {
+          lastOtaCheckMs = now;
+          checkForOTAUpdate();
+        }
       }
 
       #if ENABLE_PERIODIC_FAILSAFE
@@ -1015,44 +1038,43 @@ void loop() {
       }
       #endif
 
-      if (!watchdogEnabled) {
-        // If disabled, just process offline queue every CHECK_INTERVAL
-        if (now - lastCheckMs >= CHECK_INTERVAL_MS) {
-           lastCheckMs = now;
-           processOfflineQueue();
-        }
-        break;
-      }
-
       if (now - lastCheckMs >= CHECK_INTERVAL_MS) {
         lastCheckMs = now;
         
-        processOfflineQueue(); // Sync any pending logs
-        
-        int latency = 0;
-        int httpCode = 0;
-        bool ok = checkConnectivity(latency, httpCode);
+        if (watchdogEnabled) {
+          int latency = 0;
+          int httpCode = 0;
+          bool ok = checkConnectivity(latency, httpCode);
 
-        lastLatencyMs = latency;
-        lastHttpCode = httpCode;
-        lastCheckSuccess = ok;
+          lastLatencyMs = latency;
+          lastHttpCode = httpCode;
+          lastCheckSuccess = ok;
 
-        if (ok) {
-          consecutiveFails = 0;
-          addLog("[CHECK] SUCCESS via HTTP " + String(httpCode) + " (" + String(latency) + " ms)");
+          if (ok) {
+            consecutiveFails = 0;
+            addLog("[CHECK] SUCCESS via HTTP " + String(httpCode) + " (" + String(latency) + " ms)");
+            if (publicIp == "") {
+              fetchPublicIp();
+            }
+            processOfflineQueue(); // Only sync pending logs when internet is alive!
+          } else {
+            consecutiveFails++;
+            IPAddress targetGw = (WiFi.gatewayIP()[0] != 0) ? WiFi.gatewayIP() : GATEWAY_IP;
+            isGatewayReachable = Ping.ping(targetGw, 1);
+            addLog("[CHECK] FAILED! (Fails: " + String(consecutiveFails) + "/" + String(MAX_CONSECUTIVE_FAILS) + 
+                   ") [Gateway " + targetGw.toString() + " reachable: " + String(isGatewayReachable ? "YES" : "NO") + "]");
+
+            if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
+              String reason = isGatewayReachable 
+                  ? "Xray / WAN Lockup (Gateway alive, External HTTP failed)" 
+                  : "Router Crash (Unresponsive to Gateway & WAN checks)";
+              queueOfflineLog("reboot", reason, latency, httpCode);
+              transitionTo(STATE_POWER_CUT, reason);
+            }
+          }
         } else {
-          consecutiveFails++;
-          IPAddress targetGw = (WiFi.gatewayIP()[0] != 0) ? WiFi.gatewayIP() : GATEWAY_IP;
-          isGatewayReachable = Ping.ping(targetGw, 1);
-          addLog("[CHECK] FAILED! (Fails: " + String(consecutiveFails) + "/" + String(MAX_CONSECUTIVE_FAILS) + 
-                 ") [Gateway " + targetGw.toString() + " reachable: " + String(isGatewayReachable ? "YES" : "NO") + "]");
-
-          if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
-            String reason = isGatewayReachable 
-                ? "Xray / WAN Lockup (Gateway alive, External HTTP failed)" 
-                : "Router Crash (Unresponsive to Gateway & WAN checks)";
-            queueOfflineLog("reboot", reason, latency, httpCode);
-            transitionTo(STATE_POWER_CUT, reason);
+          if (lastCheckSuccess) {
+            processOfflineQueue();
           }
         }
       }
