@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Router Reboot</title>
+  <style>
+    :root {
+      --bg: #0b1329;
+      --card-bg: rgba(19, 31, 55, 0.7);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --text-dim: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, sans-serif; }
+    body {
+      background: var(--bg);
+      background-image: radial-gradient(circle at top right, rgba(56, 189, 248, 0.1), transparent 40%),
+                        radial-gradient(circle at bottom left, rgba(239, 68, 68, 0.05), transparent 40%);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .glass-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 32px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+    .header { text-align: center; margin-bottom: 24px; }
+    .header h1 { font-size: 1.5rem; font-weight: 600; margin-bottom: 8px; letter-spacing: -0.5px; }
+    .header p { color: var(--text-dim); font-size: 0.9rem; }
+    
+    .form-group { margin-bottom: 16px; }
+    .form-group label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .form-group input {
+      width: 100%;
+      padding: 12px 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .form-group input:focus { border-color: var(--accent); }
+    
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: white;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      margin-top: 10px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-reboot { background: var(--danger); box-shadow: 0 4px 14px 0 rgba(239, 68, 68, 0.39); }
+    .btn-reboot:hover { background: var(--danger-hover); transform: translateY(-1px); }
+    .btn-reboot:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    
+    .status-msg { margin-top: 16px; font-size: 0.9rem; text-align: center; min-height: 20px; }
+    .text-error { color: #fca5a5; }
+    .text-success { color: #86efac; }
+    
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-radius: 50%;
+      border-top-color: #fff;
+      animation: spin 1s ease-in-out infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div class="glass-card">
+    <div class="header">
+      <h1>Remote Router Reboot</h1>
+      <p>Authenticate to trigger an internet power cycle.</p>
+    </div>
+
+    <div class="form-group">
+      <label>PocketBase URL</label>
+      <input type="text" id="pb-url" value="https://db.mintoweb.com" readonly style="color: #64748b;">
+    </div>
+    
+    <div class="form-group">
+      <label>Admin Email</label>
+      <input type="email" id="email" placeholder="admin@example.com" required>
+    </div>
+
+    <div class="form-group">
+      <label>Admin Password</label>
+      <input type="password" id="password" placeholder="••••••••" required>
+    </div>
+
+    <button class="btn btn-reboot" id="reboot-btn" onclick="triggerReboot()">
+      <div class="spinner" id="spinner"></div>
+      <span id="btn-text">Execute Reboot</span>
+    </button>
+
+    <div class="status-msg" id="status-msg"></div>
+  </div>
+
+  <script>
+    async function triggerReboot() {
+      const url = document.getElementById('pb-url').value;
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const btn = document.getElementById('reboot-btn');
+      const btnText = document.getElementById('btn-text');
+      const spinner = document.getElementById('spinner');
+      const msg = document.getElementById('status-msg');
+
+      if (!email || !password) {
+        msg.className = "status-msg text-error";
+        msg.innerText = "Please enter your email and password.";
+        return;
+      }
+
+      btn.disabled = true;
+      btnText.innerText = "Authenticating...";
+      spinner.style.display = "block";
+      msg.innerText = "";
+
+      try {
+        const authRes = await fetch(`${url}/api/admins/auth-with-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identity: email, password: password })
+        });
+
+        if (!authRes.ok) {
+          throw new Error("Authentication failed. Check credentials.");
+        }
+
+        const authData = await authRes.json();
+        const token = authData.token;
+
+        btnText.innerText = "Sending Command...";
+        const cmdRes = await fetch(`${url}/api/collections/router_commands/records`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({ command: "reboot", status: "pending" })
+        });
+
+        if (!cmdRes.ok) {
+          throw new Error("Failed to insert reboot command. Does 'router_commands' collection exist?");
+        }
+
+        msg.className = "status-msg text-success";
+        msg.innerText = "Command sent successfully! The router will reboot within 30 seconds.";
+        btnText.innerText = "Command Sent";
+        
+      } catch (err) {
+        msg.className = "status-msg text-error";
+        msg.innerText = err.message || "An unexpected error occurred.";
+        btnText.innerText = "Execute Reboot";
+        btn.disabled = false;
+      } finally {
+        spinner.style.display = "none";
+      }
+    }
+  </script>
+</body>
+</html>

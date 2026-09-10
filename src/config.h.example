@@ -1,0 +1,69 @@
+#ifndef CONFIG_H
+#define CONFIG_H
+
+#include <Arduino.h>
+#include <IPAddress.h>
+
+// =========================================================================
+// Firmware & OTA Settings
+// =========================================================================
+#define FIRMWARE_VERSION       "1.0.0"
+#define OTA_FIRMWARE_URL       "https://yourserver.com/firmware/manifest.json"
+#define OTA_CHECK_INTERVAL_MS  3600000UL // 1 hour
+
+// =========================================================================
+// Wi-Fi Configuration
+// =========================================================================
+#define WIFI_SSID       "YOUR_ROUTER_SSID"
+#define WIFI_PASSWORD   "YOUR_WIFI_PASSWORD"
+
+// =========================================================================
+// PocketBase Configuration
+// =========================================================================
+#define PB_URL          "https://db.mintoweb.com"
+#define PB_EMAIL        "admin@example.com"
+#define PB_PASSWORD     "YOUR_PASSWORD"
+#define COMMAND_POLL_INTERVAL_MS 30000UL // 30 seconds
+
+// =========================================================================
+// Hardware Pin Configuration
+// =========================================================================
+// GPIO connected to the Relay Module's 'IN' pin (G18 / D18)
+#define RELAY_PIN       18
+
+// Onboard Blue Status LED (GPIO 2 on ESP32)
+#define STATUS_LED_PIN  2
+
+#define RELAY_ACTIVE_LOW       false
+
+// =========================================================================
+// Network Watchdog Target URLs & IPs
+// =========================================================================
+// Dialog ZLT S50 default gateway IP
+const IPAddress GATEWAY_IP(192, 168, 8, 1);
+
+// HTTP Connectivity Check Endpoints (Works reliably over Xray / V2Ray / TUN)
+#define HTTP_URL_PRIMARY       "http://connectivitycheck.gstatic.com/generate_204"
+#define HTTP_URL_SECONDARY     "http://cp.cloudflare.com/generate_204"
+#define HTTP_URL_IP_FALLBACK   "http://1.1.1.1"
+#define HTTP_TIMEOUT_MS        4000
+
+// Optional ICMP Ping target
+const IPAddress PING_TARGET_IP(1, 1, 1, 1);
+
+// =========================================================================
+// Watchdog & Timing Parameters (in milliseconds)
+// =========================================================================
+#define CHECK_INTERVAL_MS          20000UL   // 20 seconds
+#define MAX_CONSECUTIVE_FAILS      4         // 4 fails * 20s = 80s dead window
+#define POWER_CUT_DURATION_MS      6000UL    // 6 seconds
+#define BOOT_COOLDOWN_MS           75000UL   // 75 seconds
+#define WIFI_CONNECT_TIMEOUT_MS    90000UL   // 90 seconds
+
+// =========================================================================
+// Optional Scheduled Preventative Reboot
+// =========================================================================
+#define ENABLE_PERIODIC_FAILSAFE   false
+#define PERIODIC_REBOOT_HOURS      4.0f
+
+#endif // CONFIG_H
