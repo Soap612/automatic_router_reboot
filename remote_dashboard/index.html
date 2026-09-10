@@ -7,7 +7,7 @@
   <style>
     :root {
       --bg: #0b1329;
-      --card-bg: rgba(19, 31, 55, 0.7);
+      --card-bg: rgba(19, 31, 55, 0.75);
       --card-border: rgba(255, 255, 255, 0.1);
       --text: #f8fafc;
       --text-dim: #94a3b8;
@@ -16,11 +16,11 @@
       --danger-hover: #dc2626;
       --success: #22c55e;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body {
       background: var(--bg);
-      background-image: radial-gradient(circle at top right, rgba(56, 189, 248, 0.1), transparent 40%),
-                        radial-gradient(circle at bottom left, rgba(239, 68, 68, 0.05), transparent 40%);
+      background-image: radial-gradient(circle at top right, rgba(56, 189, 248, 0.12), transparent 45%),
+                        radial-gradient(circle at bottom left, rgba(239, 68, 68, 0.08), transparent 45%);
       color: var(--text);
       display: flex;
       justify-content: center;
@@ -30,27 +30,44 @@
     }
     .glass-card {
       background: var(--card-bg);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border: 1px solid var(--card-border);
-      border-radius: 16px;
-      padding: 32px;
+      border-radius: 20px;
+      padding: 32px 28px;
       width: 100%;
-      max-width: 400px;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      max-width: 420px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
     }
     .header { text-align: center; margin-bottom: 24px; }
-    .header h1 { font-size: 1.5rem; font-weight: 600; margin-bottom: 8px; letter-spacing: -0.5px; }
-    .header p { color: var(--text-dim); font-size: 0.9rem; }
+    .header h1 { font-size: 1.55rem; font-weight: 700; margin-bottom: 6px; letter-spacing: -0.5px; }
+    .header p { color: var(--text-dim); font-size: 0.88rem; }
     
+    /* Active Session Pill */
+    .session-pill {
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.82rem;
+    }
+    .session-info { display: flex; align-items: center; gap: 8px; color: #86efac; }
+    .status-dot { width: 8px; height: 8px; background: var(--success); border-radius: 50%; box-shadow: 0 0 8px var(--success); }
+    .logout-btn { background: none; border: none; color: var(--text-dim); cursor: pointer; text-decoration: underline; font-size: 0.78rem; }
+    .logout-btn:hover { color: #fca5a5; }
+
     .form-group { margin-bottom: 16px; }
-    .form-group label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .form-group label { display: block; font-size: 0.78rem; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
     .form-group input {
       width: 100%;
-      padding: 12px 16px;
-      background: rgba(0, 0, 0, 0.2);
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.3);
       border: 1px solid var(--card-border);
-      border-radius: 8px;
+      border-radius: 10px;
       color: var(--text);
       font-size: 0.95rem;
       outline: none;
@@ -60,34 +77,40 @@
     
     .btn {
       width: 100%;
-      padding: 14px;
+      padding: 15px;
       border: none;
-      border-radius: 8px;
-      font-size: 1rem;
-      font-weight: 600;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
       color: white;
       cursor: pointer;
       transition: all 0.2s ease;
-      margin-top: 10px;
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
-    .btn-reboot { background: var(--danger); box-shadow: 0 4px 14px 0 rgba(239, 68, 68, 0.39); }
-    .btn-reboot:hover { background: var(--danger-hover); transform: translateY(-1px); }
-    .btn-reboot:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    .btn-reboot {
+      background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+      box-shadow: 0 4px 20px 0 rgba(239, 68, 68, 0.45);
+    }
+    .btn-reboot:hover {
+      background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 24px 0 rgba(239, 68, 68, 0.6);
+    }
+    .btn-reboot:disabled { opacity: 0.6; cursor: not-allowed; transform: none; box-shadow: none; }
     
-    .status-msg { margin-top: 16px; font-size: 0.9rem; text-align: center; min-height: 20px; }
+    .status-msg { margin-top: 18px; font-size: 0.9rem; text-align: center; min-height: 22px; line-height: 1.4; }
     .text-error { color: #fca5a5; }
     .text-success { color: #86efac; }
     
     .spinner {
-      width: 18px; height: 18px;
+      width: 20px; height: 20px;
       border: 2px solid rgba(255,255,255,0.3);
       border-radius: 50%;
       border-top-color: #fff;
-      animation: spin 1s ease-in-out infinite;
+      animation: spin 0.8s ease-in-out infinite;
       display: none;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -98,45 +121,100 @@
   <div class="glass-card">
     <div class="header">
       <h1>Remote Router Reboot</h1>
-      <p>Authenticate to trigger an internet power cycle.</p>
+      <p id="header-subtitle">Internet Watchdog Controller</p>
     </div>
 
-    <div class="form-group">
-      <label>PocketBase URL</label>
-      <input type="text" id="pb-url" value="https://db.mintoweb.com" readonly style="color: #64748b;">
-    </div>
-    
-    <div class="form-group">
-      <label>Admin Email</label>
-      <input type="email" id="email" placeholder="admin@example.com" required>
+    <!-- Active Session View (1-Click Mode) -->
+    <div id="session-panel" style="display: none;">
+      <div class="session-pill">
+        <div class="session-info">
+          <div class="status-dot"></div>
+          <span id="session-email">Connected</span>
+        </div>
+        <button class="logout-btn" onclick="logout()">Sign Out</button>
+      </div>
+
+      <button class="btn btn-reboot" id="quick-reboot-btn" onclick="triggerReboot(true)">
+        <div class="spinner" id="quick-spinner"></div>
+        <span id="quick-btn-text">⚡ 1-Tap Reboot Router</span>
+      </button>
     </div>
 
-    <div class="form-group">
-      <label>Admin Password</label>
-      <input type="password" id="password" placeholder="••••••••" required>
-    </div>
+    <!-- Login Form View (First-time setup only) -->
+    <div id="login-panel">
+      <div class="form-group">
+        <label>PocketBase URL</label>
+        <input type="text" id="pb-url" value="https://db.mintoweb.com">
+      </div>
+      
+      <div class="form-group">
+        <label>Admin Email</label>
+        <input type="email" id="email" value="methmikamanipura@gmail.com" required>
+      </div>
 
-    <button class="btn btn-reboot" id="reboot-btn" onclick="triggerReboot()">
-      <div class="spinner" id="spinner"></div>
-      <span id="btn-text">Execute Reboot</span>
-    </button>
+      <div class="form-group">
+        <label>Admin Password</label>
+        <input type="password" id="password" placeholder="Enter password once..." required>
+      </div>
+
+      <button class="btn btn-reboot" id="login-reboot-btn" onclick="triggerReboot(false)">
+        <div class="spinner" id="login-spinner"></div>
+        <span id="login-btn-text">Save & Reboot Router</span>
+      </button>
+    </div>
 
     <div class="status-msg" id="status-msg"></div>
   </div>
 
   <script>
-    async function triggerReboot() {
-      const url = document.getElementById('pb-url').value;
-      const email = document.getElementById('email').value;
-      const password = document.getElementById('password').value;
-      const btn = document.getElementById('reboot-btn');
-      const btnText = document.getElementById('btn-text');
-      const spinner = document.getElementById('spinner');
+    // Check for saved session on load
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedPass = localStorage.getItem('pb_pass');
+      const savedEmail = localStorage.getItem('pb_email');
+      const savedUrl = localStorage.getItem('pb_url');
+
+      if (savedUrl) document.getElementById('pb-url').value = savedUrl;
+      if (savedEmail) document.getElementById('email').value = savedEmail;
+
+      if (savedPass && savedEmail) {
+        showOneTapMode(savedEmail);
+      }
+    });
+
+    function showOneTapMode(email) {
+      document.getElementById('login-panel').style.display = 'none';
+      document.getElementById('session-panel').style.display = 'block';
+      document.getElementById('session-email').innerText = email;
+      document.getElementById('header-subtitle').innerText = "1-Tap Instant Remote Reboot";
+    }
+
+    function logout() {
+      localStorage.removeItem('pb_pass');
+      localStorage.removeItem('pb_token');
+      document.getElementById('password').value = '';
+      document.getElementById('session-panel').style.display = 'none';
+      document.getElementById('login-panel').style.display = 'block';
+      document.getElementById('header-subtitle').innerText = "Authenticate to trigger an internet power cycle.";
+      document.getElementById('status-msg').innerText = '';
+    }
+
+    async function triggerReboot(isOneTap) {
+      const url = (localStorage.getItem('pb_url') || document.getElementById('pb-url').value).trim();
+      const email = (localStorage.getItem('pb_email') || document.getElementById('email').value).trim();
+      const password = isOneTap ? localStorage.getItem('pb_pass') : document.getElementById('password').value;
+
+      const btn = isOneTap ? document.getElementById('quick-reboot-btn') : document.getElementById('login-reboot-btn');
+      const btnText = isOneTap ? document.getElementById('quick-btn-text') : document.getElementById('login-btn-text');
+      const spinner = isOneTap ? document.getElementById('quick-spinner') : document.getElementById('login-spinner');
       const msg = document.getElementById('status-msg');
 
       if (!email || !password) {
         msg.className = "status-msg text-error";
         msg.innerText = "Please enter your email and password.";
+        return;
+      }
+
+      if (!confirm("Are you sure you want to cut power and reboot the router remotely?")) {
         return;
       }
 
@@ -146,6 +224,7 @@
       msg.innerText = "";
 
       try {
+        // Authenticate to get fresh token
         const authRes = await fetch(`${url}/api/admins/auth-with-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -159,6 +238,14 @@
         const authData = await authRes.json();
         const token = authData.token;
 
+        // Remember session credentials forever on this device
+        localStorage.setItem('pb_url', url);
+        localStorage.setItem('pb_email', email);
+        localStorage.setItem('pb_pass', password);
+        localStorage.setItem('pb_token', token);
+
+        showOneTapMode(email);
+
         btnText.innerText = "Sending Command...";
         const cmdRes = await fetch(`${url}/api/collections/router_commands/records`, {
           method: 'POST',
@@ -170,17 +257,22 @@
         });
 
         if (!cmdRes.ok) {
-          throw new Error("Failed to insert reboot command. Does 'router_commands' collection exist?");
+          throw new Error("Failed to insert reboot command. Check collection permissions.");
         }
 
         msg.className = "status-msg text-success";
-        msg.innerText = "Command sent successfully! The router will reboot within 30 seconds.";
-        btnText.innerText = "Command Sent";
+        msg.innerText = "✅ Command sent! The router will reboot within 30 seconds.";
+        btnText.innerText = "Command Dispatched!";
         
+        setTimeout(() => {
+          btnText.innerText = "⚡ 1-Tap Reboot Router";
+          btn.disabled = false;
+        }, 5000);
+
       } catch (err) {
         msg.className = "status-msg text-error";
         msg.innerText = err.message || "An unexpected error occurred.";
-        btnText.innerText = "Execute Reboot";
+        btnText.innerText = isOneTap ? "⚡ 1-Tap Reboot Router" : "Save & Reboot Router";
         btn.disabled = false;
       } finally {
         spinner.style.display = "none";

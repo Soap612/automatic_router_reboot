@@ -8,6 +8,7 @@
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <HTTPUpdate.h>
+#include <Update.h>
 #include <vector>
 #include "config.h"
 
@@ -154,7 +155,7 @@ bool pushLogToPocketBase(String jsonStr) {
   int httpCode = http.POST(jsonStr);
   if (httpCode == 401) { pbAuthToken = ""; }
   http.end();
-  return (httpCode == 200);
+  return (httpCode == 200 || httpCode == 201);
 }
 
 void processOfflineQueue() {
@@ -171,12 +172,16 @@ void processOfflineQueue() {
   }
   
   std::vector<String> failedLines;
+  bool networkFailed = false;
   while (file.available()) {
     String line = file.readStringUntil('\n');
     line.trim();
     if (line.length() > 0) {
-      if (!pushLogToPocketBase(line)) {
+      if (networkFailed) {
         failedLines.push_back(line);
+      } else if (!pushLogToPocketBase(line)) {
+        failedLines.push_back(line);
+        networkFailed = true; // Stop hammering server if it's down to prevent loop freeze
       }
     }
   }
@@ -308,6 +313,7 @@ void transitionTo(SystemState newState, const String& reason = "") {
   switch (newState) {
     case STATE_CONNECTING_WIFI:
       addLog("[STATE] -> CONNECTING_WIFI");
+      WiFi.reconnect();
       break;
 
     case STATE_MONITORING:
@@ -320,6 +326,7 @@ void transitionTo(SystemState newState, const String& reason = "") {
       totalRebootCount++;
       lastRebootReason = reason;
       lastRebootMs = millis();
+      publicIp = ""; // Reset cached IP so fresh dynamic WAN IP is fetched after reboot
       addLog("[STATE] -> POWER_CUT! Reason: " + reason);
       setRelayCut(true); // Energize relay -> cuts power
       break;
@@ -398,6 +405,9 @@ bool checkConnectivity(int &latency, int &statusCode) {
     return true;
   }
 
+  server.handleClient();
+  updateStatusLED();
+
   // Backup check
   start = millis();
   http.begin(HTTP_URL_SECONDARY);
@@ -411,6 +421,9 @@ bool checkConnectivity(int &latency, int &statusCode) {
     statusCode = code;
     return true;
   }
+
+  server.handleClient();
+  updateStatusLED();
 
   // Direct IP fallback
   start = millis();
@@ -457,17 +470,21 @@ void pollRemoteCommands() {
       
       addLog("[CMD] Received remote command: " + cmdType);
       
-      // Mark as executed
+      // Mark as executed first to prevent infinite reboot loops
       HTTPClient patchHttp;
       patchHttp.begin(String(PB_URL) + "/api/collections/router_commands/records/" + recordId);
       patchHttp.addHeader("Content-Type", "application/json");
       patchHttp.addHeader("Authorization", "Bearer " + pbAuthToken);
-      patchHttp.PATCH("{\"status\":\"executed\"}");
+      int patchCode = patchHttp.PATCH("{\"status\":\"executed\"}");
       patchHttp.end();
       
-      if (cmdType == "reboot") {
-        queueOfflineLog("reboot", "Remote Internet Trigger", -1, -1);
-        transitionTo(STATE_POWER_CUT, "Remote Internet Trigger");
+      if (patchCode == 200 || patchCode == 204) {
+        if (cmdType == "reboot") {
+          queueOfflineLog("reboot", "Remote Internet Trigger", -1, -1);
+          transitionTo(STATE_POWER_CUT, "Remote Internet Trigger");
+        }
+      } else {
+        addLog("[CMD] Failed to acknowledge command in DB (HTTP " + String(patchCode) + "). Aborting to prevent reboot loop.");
       }
     }
   } else if (httpCode == 401) {
@@ -569,6 +586,28 @@ const char HTML_DASHBOARD[] PROGMEM = R"rawliteral(
       <div class="stat-label" style="margin-bottom:8px;">Manual Control</div>
       <div class="btn-grid" style="grid-template-columns: 1fr; margin-top:0;">
         <button class="btn btn-danger" onclick="triggerManualReboot()">Force Power Cycle (6s)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="stat-label" style="margin-bottom:8px;">Manual OTA Firmware Flash (.bin)</div>
+      <p style="font-size:0.78rem; color:var(--text-dim); margin-bottom:12px;">Flash updated firmware directly over Wi-Fi without USB. Select your <code>firmware.bin</code> file:</p>
+      
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <input type="file" id="ota-file" accept=".bin" style="background: rgba(0,0,0,0.25); border: 1px solid var(--card-border); padding: 8px 10px; border-radius: 6px; color: var(--text); font-size: 0.82rem; width: 100%;">
+        
+        <button class="btn" id="upload-ota-btn" style="background: #2563eb; color: #fff; margin-top: 2px;" onclick="uploadFirmwareFile()">Upload & Flash Firmware</button>
+        
+        <div id="ota-progress-container" style="display:none; margin-top: 4px;">
+          <div style="display:flex; justify-content:space-between; font-size: 0.75rem; margin-bottom: 4px;">
+            <span id="ota-progress-text" style="color: var(--text-dim);">Flashing...</span>
+            <span id="ota-progress-pct" style="font-weight: 600; color: var(--accent);">0%</span>
+          </div>
+          <div style="background: rgba(0,0,0,0.4); border-radius: 9999px; height: 8px; overflow: hidden; border: 1px solid var(--card-border);">
+            <div id="ota-progress-bar" style="width: 0%; height: 100%; background: var(--accent); transition: width 0.15s ease;"></div>
+          </div>
+        </div>
+        <div id="ota-status-msg" style="font-size: 0.82rem; text-align: center; margin-top: 4px; min-height: 18px;"></div>
       </div>
     </div>
 
@@ -688,6 +727,76 @@ const char HTML_DASHBOARD[] PROGMEM = R"rawliteral(
       alert('OTA update check triggered. Watch the live terminal for results!');
     }
 
+    function uploadFirmwareFile() {
+      const fileInput = document.getElementById('ota-file');
+      if (!fileInput.files || fileInput.files.length === 0) {
+        alert("Please select a .bin firmware file first!");
+        return;
+      }
+
+      const file = fileInput.files[0];
+      if (!file.name.toLowerCase().endsWith('.bin')) {
+        alert("Please select a valid .bin firmware file!");
+        return;
+      }
+
+      if (!confirm(`Are you sure you want to flash '${file.name}' (${(file.size / 1024).toFixed(1)} KB) to the ESP32?`)) {
+        return;
+      }
+
+      const btn = document.getElementById('upload-ota-btn');
+      const progContainer = document.getElementById('ota-progress-container');
+      const progBar = document.getElementById('ota-progress-bar');
+      const progPct = document.getElementById('ota-progress-pct');
+      const progText = document.getElementById('ota-progress-text');
+      const statusMsg = document.getElementById('ota-status-msg');
+
+      btn.disabled = true;
+      fileInput.disabled = true;
+      progContainer.style.display = 'block';
+      progBar.style.width = '0%';
+      progBar.style.background = 'var(--accent)';
+      statusMsg.innerText = '';
+
+      const xhr = new XMLHttpRequest();
+      const formData = new FormData();
+      formData.append('update', file);
+
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+          const percent = Math.round((e.loaded / e.total) * 100);
+          progBar.style.width = percent + '%';
+          progPct.innerText = percent + '%';
+          progText.innerText = `Flashing ${Math.round(e.loaded/1024)} / ${Math.round(e.total/1024)} KB`;
+        }
+      });
+
+      xhr.onload = () => {
+        if (xhr.status === 200 && xhr.responseText.includes("OK")) {
+          progBar.style.width = '100%';
+          progBar.style.background = 'var(--success)';
+          progPct.innerText = '100%';
+          statusMsg.innerHTML = '<span style="color:var(--success); font-weight:600;">Flash SUCCESSFUL! Rebooting ESP32... Refresh in 15s.</span>';
+          setTimeout(() => { window.location.reload(); }, 15000);
+        } else {
+          progBar.style.background = 'var(--danger)';
+          statusMsg.innerHTML = '<span style="color:var(--danger)">Update FAILED: ' + (xhr.responseText || 'Server error') + '</span>';
+          btn.disabled = false;
+          fileInput.disabled = false;
+        }
+      };
+
+      xhr.onerror = () => {
+        progBar.style.background = 'var(--danger)';
+        statusMsg.innerHTML = '<span style="color:var(--danger)">Network error during firmware upload.</span>';
+        btn.disabled = false;
+        fileInput.disabled = false;
+      };
+
+      xhr.open('POST', '/update');
+      xhr.send(formData);
+    }
+
     setInterval(() => {
       updateData();
       updateLogs();
@@ -734,6 +843,7 @@ void handleApiStatus() {
 
 void handleApiLogs() {
   String json = "[";
+  json.reserve(3072);
   int start = (logCount < MAX_LOG_LINES) ? 0 : logHead;
   for (int i = 0; i < logCount; i++) {
     int idx = (start + i) % MAX_LOG_LINES;
@@ -750,13 +860,17 @@ void handleApiLogs() {
 }
 
 void handleApiReboot() {
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
+  delay(100); // Allow HTTP response packet to leave the socket before cutting router power
   queueOfflineLog("reboot", "Manual Web Dashboard Trigger", -1, -1);
   transitionTo(STATE_POWER_CUT, "Manual Web Dashboard Trigger");
-  server.send(200, "application/json", "{\"status\":\"ok\"}");
 }
 
 void handleApiToggleWatchdog() {
   watchdogEnabled = !watchdogEnabled;
+  if (watchdogEnabled) {
+    consecutiveFails = 0;
+  }
   saveWatchdogState();
   addLog(watchdogEnabled ? "[SYS] Watchdog Enabled" : "[SYS] Watchdog Disabled via Dashboard");
   server.send(200, "application/json", "{\"enabled\":" + String(watchdogEnabled ? "true" : "false") + "}");
@@ -805,6 +919,39 @@ void setup() {
   server.on("/api/reboot", HTTP_POST, handleApiReboot);
   server.on("/api/watchdog/toggle", HTTP_POST, handleApiToggleWatchdog);
   server.on("/api/ota/check", HTTP_POST, handleApiOtaCheck);
+
+  // Manual File Upload OTA Route (.bin)
+  server.on("/update", HTTP_POST, []() {
+    server.sendHeader("Connection", "close");
+    if (Update.hasError()) {
+      server.send(500, "text/plain", "FAIL: " + String(Update.errorString()));
+      addLog("[OTA] Manual upload failed: " + String(Update.errorString()));
+    } else {
+      server.send(200, "text/plain", "OK");
+      addLog("[OTA] Firmware uploaded successfully! Rebooting ESP32...");
+      delay(500);
+      ESP.restart();
+    }
+  }, []() {
+    HTTPUpload& upload = server.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+      addLog("[OTA] Starting binary flash: " + upload.filename);
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+        addLog("[OTA] Update.begin failed: " + String(Update.errorString()));
+      }
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+      if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+        addLog("[OTA] Flash write error: " + String(Update.errorString()));
+      }
+    } else if (upload.status == UPLOAD_FILE_END) {
+      if (Update.end(true)) {
+        addLog("[OTA] Binary flash complete (" + String(upload.totalSize) + " bytes). Finalizing...");
+      } else {
+        addLog("[OTA] Flash end failed: " + String(Update.errorString()));
+      }
+    }
+  });
+
   server.begin();
   addLog("[HTTP] Dashboard started on port 80");
 
@@ -895,9 +1042,10 @@ void loop() {
           addLog("[CHECK] SUCCESS via HTTP " + String(httpCode) + " (" + String(latency) + " ms)");
         } else {
           consecutiveFails++;
-          isGatewayReachable = Ping.ping(GATEWAY_IP, 1);
+          IPAddress targetGw = (WiFi.gatewayIP()[0] != 0) ? WiFi.gatewayIP() : GATEWAY_IP;
+          isGatewayReachable = Ping.ping(targetGw, 1);
           addLog("[CHECK] FAILED! (Fails: " + String(consecutiveFails) + "/" + String(MAX_CONSECUTIVE_FAILS) + 
-                 ") [Gateway reachable: " + String(isGatewayReachable ? "YES" : "NO") + "]");
+                 ") [Gateway " + targetGw.toString() + " reachable: " + String(isGatewayReachable ? "YES" : "NO") + "]");
 
           if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
             String reason = isGatewayReachable 
